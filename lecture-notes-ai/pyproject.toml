@@ -31,7 +31,7 @@ dev = ["pytest>=8"]
 lecture-notes = "notes_engine.__main__:main"
 
 [tool.setuptools]
-packages = ["notes_engine"]
+packages = ["notes_engine", "notes_engine.render"]
 
 [tool.setuptools.package-data]
 notes_engine = ["templates/*", "templates/vendor/*", "static/fonts/*"]

@@ -204,28 +204,14 @@ window.AQ = window.AQ || {};
     return function () { listeners = listeners.filter(function (f) { return f !== fn; }); };
   }
 
-  // ===== 4b. demo goals (?demo=dashboard, same switch as activity-log.js) =====
-  /** Dev helper: replaces all goals with three believable ones (a real playlist when the store has one). */
-  function seedDemo() {
-    var S = AQ.store, pls = S && S.all ? S.all() : [];
-    var deadline = dayKey(addDays(today(), 24)), created = addDays(today(), -10).toISOString();
-    goals = [];
-    var p = pls.filter(function (x) { return x.videos.length; })[0] || pls[0];
-    if (p) goals.push(cleanGoal({ id: "demo-playlist", type: "playlist", title: "Finish " + p.name, playlistId: p.id, deadline: deadline, created: created }));
-    goals.push(cleanGoal({ id: "demo-minutes", type: "minutes", title: "Study 30 min a day", target: 30, period: "day", created: created }));
-    goals.push(cleanGoal({ id: "demo-notes", type: "notes", title: "Take notes on 3 lectures a week", target: 3, created: created }));
-    save();
-    emit({ type: "seed" });
-  }
-
+  // only the user's own goals (the old ?demo=dashboard sample goals are gone; see js/core/demo-cleanup.js)
   load();
   try { window.addEventListener("storage", function (e) { if (e.key === KEY) { load(); emit({ type: "sync" }); } }); } catch (e) { /* no window */ }
-  try { if (/[?&]demo=dashboard\b/.test(location.search)) seedDemo(); } catch (e) { /* no location */ }
 
   AQ.goals = {
     KEY: KEY, TYPES: TYPES, LIMITS: LIMITS,
     list: list, get: get, add: add, update: update, remove: remove, setDone: setDone, toggleItem: toggleItem,
-    progress: progress, subscribe: subscribe, seedDemo: seedDemo, storageOk: function () { return storageOk; }
+    progress: progress, subscribe: subscribe, storageOk: function () { return storageOk; }
   };
 
   // =====================================================================================

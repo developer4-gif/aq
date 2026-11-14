@@ -168,9 +168,9 @@ window.AQ = window.AQ || {};
       }
       box.appendChild(stack);
       var foot = el("div", "sboard__foot");
-      var add = el("button", "sboard__new", "+ New note"); add.type = "button"; add.setAttribute("data-no-expand", "");
-      add.addEventListener("click", function (e) { e.stopPropagation(); if (opts.onNew) opts.onNew(); });
-      foot.appendChild(add);
+      var newBtn = el("button", "sboard__new", "+ New note"); newBtn.type = "button"; newBtn.setAttribute("data-no-expand", "");
+      newBtn.addEventListener("click", function (e) { e.stopPropagation(); if (opts.onNew) opts.onNew(); });
+      foot.appendChild(newBtn);
       foot.appendChild(el("span", "sboard__count", notes.length ? notes.length + (notes.length === 1 ? " note" : " notes") + (notes.length > 4 ? " · +" + (notes.length - 4) + " on the board" : "") : ""));
       box.appendChild(foot);
     }
@@ -186,9 +186,10 @@ window.AQ = window.AQ || {};
     var box = el("div", "sboard sboard--full");
     var bar = el("div", "sboard__bar");
     var heading = el("h3", "sboard__h"); bar.appendChild(heading);   // "4 notes · newest first" (the panel already says "Sticky board")
-    var add = el("button", "sboard__new sboard__new--primary", "+ New note"); add.type = "button";
-    add.addEventListener("click", function () { openEditor(null); });
-    bar.appendChild(add);
+    // (named newBtn, not `add`: that name is the data function add() that the editor's Save calls)
+    var newBtn = el("button", "sboard__new sboard__new--primary", "+ New note"); newBtn.type = "button";
+    newBtn.addEventListener("click", function () { openEditor(null); });
+    bar.appendChild(newBtn);
     box.appendChild(bar);
     var grid = el("div", "sboard__grid"); box.appendChild(grid);
     container.appendChild(box);
@@ -293,16 +294,4 @@ window.AQ = window.AQ || {};
   }
 
   AQ.stickyBoard = { compact: compact, full: full };
-
-  // ===== 5. demo: ?demo=dashboard pins a few sample notes, but only on an empty board =====
-  try {
-    if (/[?&]demo=dashboard\b/.test(location.search) && !list().length) {
-      [
-        { title: "Revise backprop", text: "Re-watch 12:40–18:00 of the neural network video.\nWrite the chain rule by hand once.", color: "yellow", pinned: true },
-        { title: "Question for later", text: "Why does attention scale by √d?", color: "sky" },
-        { title: "This week", text: "• Finish Data Science playlist\n• 3 sets of notes\n• 30 min a day", color: "mint" },
-        { title: "Idea", text: "Make flashcards from the LLM notes.", color: "pink" }
-      ].forEach(add);
-    }
-  } catch (e) { /* demo seeding is best-effort */ }
 })(window.AQ);

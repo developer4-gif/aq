@@ -74,6 +74,8 @@ Start reading at: section 2 (core).
 /* ===== 5. Backdrop: hex/tri lattice, retro floor, scan sweep ===== */
 .hud-host { position: relative; isolation: isolate; }
 .hud-backdrop { position: absolute; inset: -40px -6vw 0; z-index: -1; pointer-events: none; overflow: hidden; }
+/* on narrow screens the side bleed would make the page scroll sideways */
+@media (max-width: 720px) { .hud-backdrop { inset: -40px 0 0; } }
 .hud-backdrop__hex {
   position: absolute; inset: 0;
   background:

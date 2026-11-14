@@ -133,7 +133,7 @@ window.AQ = window.AQ || {};
     if (!S || typeof S.record !== "function") return;
     try { S.record(kind, 1, { minutes: minutes }); } catch (e) { /* the streak is a bonus, never a blocker */ }
   }
-  /** Wipe everything (used by tests and the demo seeder). */
+  /** Wipe everything (used by tests). */
   function clear() { sessions = []; save(); emit({ type: "clear" }); }
 
   // ===== 4. reading =====
@@ -208,57 +208,16 @@ window.AQ = window.AQ || {};
     return function () { listeners = listeners.filter(function (f) { return f !== fn; }); };
   }
 
-  // ===== 5. demo data (?demo=dashboard) =====
-  var DEMO_VIDEOS = [
-    ["WUvTyaaNkzM", "The essence of calculus", "data-science"],
-    ["aircAruvnKk", "But what is a neural network?", "data-science"],
-    ["IqQFaj3oO0Q", "What is Harness Engineering?", "ai-agents"],
-    ["zjkBMFhNj_g", "Intro to Large Language Models", "ai-agents"],
-    ["kCc8FmEb1nY", "Let's build GPT: from scratch", "ai-agents"],
-    ["rfscVS0vtbw", "Learn Python - Full Course", "programming"]
-  ];
-  /** Dev helper: ~90 days of believable history (evenings + weekend mornings, a few quiet days, a strong last 3 weeks). */
-  function seedDemo() {
-    var t = today(), out = [], on = true;
-    function pick(arr) { return arr[Math.floor(Math.random() * arr.length)]; }
-    function at(day, hour, minute) { return new Date(day.getFullYear(), day.getMonth(), day.getDate(), hour, minute); }
-    for (var i = 89; i >= 0; i--) {
-      var day = addDays(t, -i), wkend = weekdayIdx(day) >= 5;
-      if (i <= 20) on = true;                                     // recent unbroken run (matches the streak demo)
-      else on = Math.random() < (on ? (wkend ? 0.75 : 0.88) : 0.4);
-      if (!on) continue;
-      var n = 1 + Math.floor(Math.pow(Math.random(), 1.6) * (wkend ? 4 : 3));
-      for (var j = 0; j < n; j++) {
-        var v = pick(DEMO_VIDEOS);
-        var hour = wkend ? pick([9, 10, 11, 15, 16, 20, 21]) : pick([7, 8, 12, 18, 19, 20, 21, 22]);
-        var start = at(day, hour, Math.floor(Math.random() * 60));
-        if (i === 0 && start > new Date()) start = new Date(Date.now() - 1800000);
-        out.push(cleanSession({ id: newId() + j, kind: "watch", videoId: v[0], title: v[1], playlistId: v[2],
-          start: start, minutes: 8 + Math.floor(Math.random() * 35) }));
-        if (Math.random() < 0.35) out.push(cleanSession({ id: newId() + "n" + j, kind: "notes", videoId: v[0], title: v[1],
-          start: new Date(start.getTime() + 25 * 60000), minutes: 2 }));
-        if (Math.random() < 0.08) out.push(cleanSession({ id: newId() + "p" + j, kind: "playlist", playlistId: v[2],
-          start: new Date(start.getTime() - 5 * 60000), minutes: 0 }));
-        if (Math.random() < 0.15) out.push(cleanSession({ id: newId() + "r" + j, kind: "review", videoId: v[0], title: v[1],
-          start: new Date(start.getTime() + 40 * 60000), minutes: 5 + Math.floor(Math.random() * 10) }));
-      }
-    }
-    sessions = out.sort(byStart);
-    save();
-    if (AQ.streak && typeof AQ.streak.seedDemo === "function") { try { AQ.streak.seedDemo(); } catch (e) { /* streak demo is optional */ } }
-    emit({ type: "seed" });
-  }
-
-  // ===== 6. start =====
+  // ===== 5. start =====
+  // (no sample data: everything here comes from real use; js/core/demo-cleanup.js removed the old demo history)
   load();
   try { window.addEventListener("storage", function (e) { if (e.key === KEY) { load(); emit({ type: "sync" }); } }); } catch (e) { /* no window */ }
-  try { if (/[?&]demo=dashboard\b/.test(location.search)) seedDemo(); } catch (e) { /* no location */ }
 
   AQ.activity = {
     KEY: KEY, KINDS: KINDS,
     log: log, extend: extend, clear: clear,
     sessions: list, minutesByDay: minutesByDay, minutesByHour: minutesByHour, weekdayHeat: weekdayHeat,
     totals: totals, count: count, recent: recent, subscribe: subscribe,
-    seedDemo: seedDemo, dayKey: dayKey, storageOk: function () { return storageOk; }
+    dayKey: dayKey, storageOk: function () { return storageOk; }
   };
 })(window.AQ);

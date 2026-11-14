@@ -1118,31 +1118,13 @@
   }
 
   // ===== 6. The dashboard screen =====
-  // `?open=<id>` in the query string (e.g. ?demo=dashboard&open=time) opens a card right after mounting.
+  // `?open=<id>` in the query string (e.g. ?open=time) opens a card right after mounting.
   function openParam() {
     var m = /[?&]open=([a-z]+)/i.exec(safe(function () { return location.search; }, ""));
     return m ? m[1].toLowerCase() : null;
   }
-  // Demo only (?demo=dashboard): give the first videos of the first playlists some watch progress
-  // (30-70 %) so "Continue learning" and the playlist bars have something to show. Videos that already
-  // have progress are never touched, so real data is not overwritten.
-  function seedDemoProgress() {
-    if (!/[?&]demo=dashboard\b/.test(safe(function () { return location.search; }, ""))) return;
-    var S = AQ.store; if (!S || typeof S.watchSave !== "function") return;
-    var shares = [0.62, 0.35, 0.48, 0.7, 0.3, 0.55];
-    var n = 0;
-    S.all().slice(0, 3).forEach(function (p) {
-      p.videos.slice(0, 2).forEach(function (v) {
-        var dur = AQ.util.parseDuration(v.duration) || 1200;
-        var w = S.watchInfo(v.id, dur);
-        if (w.updated || w.pos >= 1) return;                     // has real progress: leave it alone
-        S.watchSave(v.id, { pos: Math.round(dur * shares[n++ % shares.length]), dur: dur });
-      });
-    });
-  }
   function mount(container) {
     var alive = true;
-    safe(seedDemoProgress);
     var tot = totals();
     var root = el("div", "dash");
     // the backdrop behind the glass: motion.js draws a living aurora, otherwise a still gradient from CSS

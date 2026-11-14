@@ -211,33 +211,82 @@
 
   // ===== 7. Orbiting satellites =====
   // orbit(centreEl, sats) -> { node, set(sats), destroy() }
-  // sats: [{ id, label, value, accent, onPick }]. Two counter-rotating rings; each chip is a real <button>.
-  // The ring spins with CSS; each chip counter-spins so its text stays upright. Hover/focus pauses it.
+  // sats: [{ id, label, value, accent, onPick }]; each chip is a real <button>.
+  // The chips ride a tilted ring (an ellipse seen at an angle). JS places them every frame: the ones at
+  // the bottom of the ellipse are "in front" (bigger, brighter, drawn over the core), the ones at the top
+  // are "behind" (smaller, dimmer, hidden by the core's glass lens). Hover/focus pauses the ride.
+  // The ring path is two half-ellipses so its front half can pass over the core and the back half under.
+  var ORBIT_RX = 168, ORBIT_RY = 112;       // fallback ellipse radii in px; mirror.css sets --orx / --ory
+  var ORBIT_PERIOD_MS = 48000;              // one full lap
   function orbit(centreEl, sats) {
-    var box = el("div", "hg-orbit");
-    box.appendChild(el("span", "hg-orbit__path is-outer"));
-    box.appendChild(el("span", "hg-orbit__path is-inner"));
+    var box = el("div", "hg-orbit is-3d");
+    var rx = ORBIT_RX, ry = ORBIT_RY;
+    function readSize() {
+      var cs = getComputedStyle(box);
+      rx = parseFloat(cs.getPropertyValue("--orx")) || ORBIT_RX;
+      ry = parseFloat(cs.getPropertyValue("--ory")) || ORBIT_RY;
+    }
+    ["is-back", "is-front"].forEach(function (k) {
+      box.appendChild(el("span", "hg-orbit__ell " + k));
+      box.appendChild(el("span", "hg-orbit__ell is-inner " + k));
+    });
     var ring = el("div", "hg-orbit__ring");
     box.appendChild(ring);
     var centre = el("div", "hg-orbit__centre"); centre.appendChild(centreEl); box.appendChild(centre);
-    var chips = {};
+    var chips = {}, order = [];
     function build(list) {
-      ring.textContent = ""; chips = {};
-      list.forEach(function (s, i) {
-        var arm = el("div", "hg-orbit__arm");
-        arm.style.setProperty("--a", (360 * i / list.length + 45) + "deg");
-        arm.appendChild(el("span", "hg-sat__lead"));
+      ring.textContent = ""; chips = {}; order = [];
+      list.forEach(function (s) {
         var b = el("button", "hg-sat"); b.type = "button";
         b.style.setProperty("--card-accent", s.accent || "#3ee6ff");
         var v = el("span", "hg-sat__v", String(s.value)); var l = el("span", "hg-sat__l", s.label);
-        b.appendChild(v); b.appendChild(l);
+        b.appendChild(l); b.appendChild(v);
         b.setAttribute("aria-label", s.label + ": " + s.value + ". Open card");
         b.addEventListener("click", function (e) { e.stopPropagation(); if (s.onPick) s.onPick(); });
-        arm.appendChild(b); ring.appendChild(arm);
+        ring.appendChild(b);
         chips[s.id] = { v: v, b: b, label: s.label };
+        order.push(b);
       });
     }
     build(sats);
+
+    // place every chip for a lap position `phase` (radians)
+    function place(phase) {
+      var n = order.length;
+      for (var i = 0; i < n; i++) {
+        var a = phase + (Math.PI * 2 * i) / n;
+        var x = Math.cos(a) * rx, y = Math.sin(a) * ry;
+        var d = (Math.sin(a) + 1) / 2;                 // 0 = far back, 1 = closest to the viewer
+        var b = order[i];
+        b.style.transform = "translate(-50%, -50%) translate(" + x.toFixed(1) + "px, " + y.toFixed(1) + "px) scale(" + (0.8 + 0.2 * d).toFixed(3) + ")";
+        b.style.setProperty("--d", d.toFixed(3));
+        b.style.zIndex = d > 0.5 ? "4" : "0";          // the core's lens sits at z-index 1
+      }
+    }
+
+    // the ride: a rAF loop that keeps its own clock so pausing does not make chips jump
+    var phase = Math.PI / 4, last = 0, raf = 0, paused = false, alive = true;
+    var sized = false;
+    function frame(t) {
+      if (!alive) return;
+      if (!sized && box.isConnected) { readSize(); sized = true; }   // CSS applies once the node is in the page
+      if (last && !paused) phase += ((t - last) / ORBIT_PERIOD_MS) * Math.PI * 2;
+      last = t;
+      place(phase);
+      raf = requestAnimationFrame(frame);
+    }
+    function pause() { paused = true; }
+    function resume() { paused = box.matches(":hover") || box.contains(document.activeElement); }
+    box.addEventListener("pointerenter", pause);
+    box.addEventListener("pointerleave", resume);
+    box.addEventListener("focusin", pause);
+    box.addEventListener("focusout", function () { setTimeout(resume, 0); });
+    function onResize() { readSize(); place(phase); }
+    window.addEventListener("resize", onResize);
+    place(phase);
+    if (!reduced()) raf = requestAnimationFrame(frame);
+    else requestAnimationFrame(function () { if (alive && box.isConnected) onResize(); });   // still: place once with the CSS size
+
     return {
       node: box,
       set: function (list) {
@@ -247,7 +296,7 @@
           c.b.setAttribute("aria-label", c.label + ": " + s.value + ". Open card");
         });
       },
-      destroy: function () { box.remove(); }
+      destroy: function () { alive = false; cancelAnimationFrame(raf); window.removeEventListener("resize", onResize); box.remove(); }
     };
   }
 

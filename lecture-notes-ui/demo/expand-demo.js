@@ -38,7 +38,7 @@
   }
 
   // ===== 2. Setup =====
-  if (!Object.keys(AQ.streak.days()).length) AQ.streak.seedDemo();
+  // (no sample streak: the card shows this browser's real streak, or its empty state)
   var grid = document.getElementById("xd-grid");
   AQ.motion.aurora(grid);
   var slot = el("div", "xd__slot"); grid.appendChild(slot);

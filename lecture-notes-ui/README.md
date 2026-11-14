@@ -15,6 +15,7 @@ lecture-notes-ui/
     navbar.css                bottom navigation bar
     goals.css                 goals card on the dashboard
     sticky-board.css          sticky notes board (dashboard card + expanded board + note editor)
+    mirror.css                "obsidian glass" finish for the dashboard panels, core lens and 3D orbit (loaded last)
     dashboard.css             dashboard grid, cards, stat tiles, heatmap, sessions list, "coming soon" screen
   js/
     vendor/
@@ -43,7 +44,7 @@ lecture-notes-ui/
       achievements/achievements.js  AQ.achievements  "achievement unlocked" modal (medal, confetti); `?celebrate=blaze` forces it
       navbar/navbar.js        AQ.navbar    bottom navigation bar
       dashboard/
-        activity-log.js       AQ.activity     study sessions (minutes per day / hour, totals, recent); `?demo=dashboard` seeds demo data
+        activity-log.js       AQ.activity     study sessions (minutes per day / hour, totals, recent); real usage only
         activity-hooks.js     records real usage (player, notes) into AQ.activity
         goals.js              AQ.goals (data), AQ.goalsView (card)
         charts.js             AQ.charts       Chart.js wrappers with one dark theme (bar, line, donut, sparkline) + DOM heatmap
@@ -65,9 +66,9 @@ The `<script>` tags in `index.html` run top to bottom. A file may only use `AQ.*
    then the dashboard group: `js/vendor/chart.umd.js`, `activity-log.js`, `activity-hooks.js`, `goals.js`, `charts.js`, `sticky-board.js`, `dashboard.js`
 3. `js/app.js` last: it uses everything above and draws the first screen.
 
-CSS order matters too (later files can override earlier ones): `styles.css`, `smart-magic.css`, `streak.css`, `navbar.css`, `dashboard.css`, `goals.css`, `sticky-board.css`, `motion.css`, `expand.css`, `achievements.css`.
+CSS order matters too (later files can override earlier ones): `styles.css`, `smart-magic.css`, `streak.css`, `navbar.css`, `dashboard.css`, `goals.css`, `sticky-board.css`, `motion.css`, `expand.css`, `achievements.css`, `mirror.css` (last: it re-skins the dashboard).
 
-The dashboard is a bento of glass cards: each card is compact and opens into a full view through `AQ.expand.attach` (dashboard.js, `renderFull`). `?open=<id>` (today, goals, time, best, playlists, continue, split, board, vitals, streak) opens one on load, e.g. `/?demo=dashboard&open=time#/dashboard`.
+The dashboard is a bento of glass cards: each card is compact and opens into a full view through `AQ.expand.attach` (dashboard.js, `renderFull`). `?open=<id>` (today, goals, time, best, playlists, continue, split, board, vitals, streak) opens one on load, e.g. `/?open=time#/dashboard`. There is no sample data: `js/core/demo-cleanup.js` (loaded first) removes once per browser what the old `?demo=` switches left behind.
 
 ## Data flow (store -> views)
 

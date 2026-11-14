@@ -134,29 +134,12 @@ window.AQ = window.AQ || {};
     return function () { listeners = listeners.filter(function (f) { return f !== fn; }); };
   }
 
-  /** Dev helper: ~8 months of bursty, realistic history ending with a live streak. */
-  function seedDemo() {
-    var t = today(), out = {}, on = true, kinds = ["watch", "notes", "playlist"];
-    for (var i = 240; i >= 1; i--) {
-      var d = addDays(t, -i), wkend = dayIdx(d) >= 5;
-      if (i <= 23) on = true; /* recent unbroken run */
-      else on = Math.random() < (on ? (wkend ? 0.78 : 0.9) : 0.35);
-      if (!on) continue;
-      var c = 1 + Math.floor(Math.pow(Math.random(), 1.8) * (wkend ? 12 : 8));
-      var k = {}; for (var j = 0; j < c; j++) { var n = kinds[j % 3 === 0 ? 0 : Math.floor(Math.random() * 3)]; k[n] = (k[n] || 0) + 1; }
-      out[keyOf(d)] = { count: c, kinds: k, minutes: c * (8 + Math.floor(Math.random() * 18)) };
-    }
-    data = { days: out, freezes: 2 };
-    save();
-    emit({ type: "seed" });
-  }
-
+  // the streak only counts real days (the old ?demo=streak sample history is gone; see js/core/demo-cleanup.js)
   load();
   window.addEventListener("storage", function (e) { if (e.key === KEY) { load(); emit({ type: "sync" }); } });
-  try { if (/[?&]demo=streak\b/.test(location.search)) seedDemo(); } catch (e) { /* no location */ }
 
   AQ.streak = {
-    KEY: KEY, record: record, stats: stats, days: days, subscribe: subscribe, seedDemo: seedDemo,
+    KEY: KEY, record: record, stats: stats, days: days, subscribe: subscribe,
     keyOf: keyOf, storageOk: function () { return storageOk; }
   };
 

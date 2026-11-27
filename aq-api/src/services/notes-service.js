@@ -9,7 +9,9 @@
      - start(): a ready video returns immediately (cached); a running one returns its progress;
        otherwise a new job is started in the worker;
      - worker job ids are lost when the worker restarts: a 404 from it marks the record
-       "expired" (a new job may then be started).
+       "expired" (a new job may then be started);
+     - a new job uses the user's provider + key for task "notes" (ai.resolve: user key, else the
+       worker's server key, else 409 ai_key_required). Cached notes never need a key.
    States: DB status queued/running/done/error/expired -> UI state queued/running/ready/error/none.
    Read next: services/smart-service.js */
 import { HttpError } from "../utils/http-errors.js";
@@ -20,7 +22,7 @@ const PUBLIC_STATE = { queued: "queued", running: "running", done: "ready", erro
 const EXPIRED_MESSAGE = "Notes expired - generate again";
 
 /** onChange(kind, ids, before, after) is called after every change (used by the dev tracker). */
-export function createNotesService({ db, repo, py, config, clock = Date.now, onChange = null }) {
+export function createNotesService({ db, repo, py, ai, config, clock = Date.now, onChange = null }) {
   const timings = config.notes;
   const withLock = createKeyedLock();              // key: videoId
 
@@ -133,7 +135,7 @@ export function createNotesService({ db, repo, py, config, clock = Date.now, onC
       if (existing && existing.status !== "expired" && existing.status !== "error") {
         return { started: false, status: toPublic(videoId, existing, { cached: true }) };
       }
-      const jobId = await startWorkerJob(videoId);
+      const jobId = await startWorkerJob(user, videoId);
       const id = insertJobRow(videoId, jobId, user.id);
       if (onChange) onChange("notes", { videoId }, null, findRowById(id));
       return { started: true, status: toPublic(videoId, findRowById(id)) };
@@ -172,11 +174,11 @@ export function createNotesService({ db, repo, py, config, clock = Date.now, onC
   // -------------------------------------------------------------------------
 
   /** POST /api/jobs on the worker. Returns the new job id or throws an HttpError. */
-  async function startWorkerJob(videoId) {
-    const answer = await py.json("/api/jobs", {
-      method: "POST", timeout: timings.pyTimeoutMs,
-      body: { url: "https://www.youtube.com/watch?v=" + videoId, provider: config.pyProvider }
-    });
+  async function startWorkerJob(user, videoId) {
+    const { provider, apiKey } = await ai.resolve(user, "notes");      // may throw 409 ai_key_required
+    const body = { url: "https://www.youtube.com/watch?v=" + videoId, provider };
+    if (apiKey) body.api_key = apiKey;                                   // decrypted just now, only for this request
+    const answer = await py.json("/api/jobs", { method: "POST", timeout: timings.pyTimeoutMs, body });
     if (answer.status === 429) throw new HttpError(429, "The notes service is busy. Try again in a few seconds.", { retryAfter: 6 });
     if (answer.status !== 202 || !answer.json || !JOB_ID_RE.test(String(answer.json.job_id || ""))) {
       throw startFailedError(answer, `The notes service answered with status ${answer.status}.`);

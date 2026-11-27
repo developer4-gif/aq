@@ -16,8 +16,9 @@
    AQ.notesJobs (the shared brain; rows, the player and the notes button all read it):
      status(videoId)      -> {state:'none'|'queued'|'running'|'ready'|'error', pct:0-100, stage, message, jobId, error,
                               pages (notebook pages already readable while running)}
-     start(video)         -> starts a job unless one is already queued / running / ready ({id,title})
-     retry(videoId)       -> forget the old result and start again
+     start(video)         -> starts a job unless one is already queued / running / ready ({id,title}); asks for an AI key first
+                             when needed (AQ.aiKeys.requireKey("notes", ...), see ai-keys.js)
+     retry(videoId)       -> forget the old result and start again (same key check)
      subscribe(fn)        -> fn(videoId, status) on every change; returns an unsubscribe function
      urls(videoId)        -> {html, pdf} (absolute URLs on the notes server) or null unless the notes are ready
      draftUrl(videoId)    -> URL of the live preview (pages finished so far) while running, else null
@@ -126,22 +127,37 @@
   }
 
   // ===== 3. starting =====
+  /* start() / retry() are gated by ai-keys.js: when the notes AI needs a key the user has not connected yet, the setup card
+     opens first and the job starts once the key was saved. Without ai-keys.js (or without aq-api) they start at once. */
+  function busyOrReady(id) {
+    var e = entries[id];
+    return !!(e && (e.state === "queued" || e.state === "running" || e.state === "ready"));
+  }
   function start(video) {
     var id = video && video.id;
+    if (!id || !u.ID_RE.test(id) || busyOrReady(id)) return;
+    if (AQ.aiKeys && AQ.aiKeys.requireKey) AQ.aiKeys.requireKey("notes", function () { startNow(video); });
+    else startNow(video);
+  }
+  function retry(id) {
+    if (AQ.aiKeys && AQ.aiKeys.requireKey) AQ.aiKeys.requireKey("notes", function () { retryNow(id); });
+    else retryNow(id);
+  }
+  function startNow(video) {
+    var id = video && video.id;
     if (!id || !u.ID_RE.test(id)) return;
-    var e = entries[id];
-    if (e && (e.state === "queued" || e.state === "running" || e.state === "ready")) return;   // no duplicates
-    e = entries[id] = make("queued");
+    if (busyOrReady(id)) return;   // no duplicates
+    var e = entries[id] = make("queued");
     e.video = video; e.message = "Waiting for a free slot…";
     if (waiting.indexOf(id) < 0) waiting.push(id);
     changed(id);
     pump();
   }
-  function retry(id) {
+  function retryNow(id) {
     var e = entries[id], video = (e && e.video) || { id: id };
     removeWaiting(id);
     delete entries[id];
-    start(video);
+    startNow(video);
   }
   function removeWaiting(id) { var i = waiting.indexOf(id); if (i >= 0) waiting.splice(i, 1); }
 
@@ -220,7 +236,12 @@
         setTimeout(pump, BUSY_RETRY_MS);
         return;
       }
-      if (!o.res.ok) { fail(id, String(o.data.error || ("The server answered with status " + o.res.status + ".")).slice(0, 300)); return; }
+      if (!o.res.ok) {
+        fail(id, String(o.data.error || ("The server answered with status " + o.res.status + ".")).slice(0, 300));
+        // 409 ai_key_required: the setup card opens; after the key is saved the job starts again (key already checked: no gate)
+        if (o.res.status === 409 && AQ.aiKeys && AQ.aiKeys.handleError) AQ.aiKeys.handleError(o.data, function () { retryNow(id); });
+        return;
+      }
       e.startedAt = Date.now();
       if (applyServerStatus(id, e, o.data)) { poll(id); ensureTick(); }
     }).catch(function () {

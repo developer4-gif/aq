@@ -25,7 +25,9 @@
    AQ.api.available()  -> boolean            server reachable and in sync (notes-jobs.js / import-playlist.js switch to /api/v1 on this)
    AQ.api.base         -> "" | "http://127.0.0.1:5180"
    AQ.api.flush()      -> Promise            resolves when queued writes (and pending progress) were sent
-   AQ.api.record(name, argsArray)            used by store.js only */
+   AQ.api.record(name, argsArray)            used by store.js only
+   AQ.api.request(method, path, body?, {timeout}?) -> Promise<{status, json}>  one JSON request against the detected server
+                                             (rejects only on network failure / timeout; used by ai-keys.js / ai-settings.js) */
 (function () {
   "use strict";
 
@@ -183,6 +185,7 @@
   };
   api.flush = function () { flushWatch(); return chain.then(function () { /* drained */ }); };
   api.available = function () { return state.ok; };
+  api.request = function (method, path, body, opts) { return req(method, path, body, { timeout: opts && opts.timeout }); };
   api.ready = function () { return readyP || Promise.resolve(false); };
 
   /* try again when the browser comes back online / the tab is shown and the last attempt failed */

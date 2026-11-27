@@ -128,11 +128,11 @@ test("migrations are idempotent and create the expected tables", async () => {
   const cfg = loadConfig({}, {});
   const db = openDb(":memory:", cfg.sqlDir);
   const names = db.prepare("SELECT name FROM sqlite_master WHERE type = 'table'").all().map((r) => r.name);
-  for (const n of ["users", "videos", "playlists", "playlist_videos", "watch_progress", "notes_jobs", "smart_runs", "schema_migrations"]) assert.ok(names.includes(n), n);
+  for (const n of ["users", "videos", "playlists", "playlist_videos", "watch_progress", "notes_jobs", "smart_runs", "ai_keys", "ai_task_providers", "schema_migrations"]) assert.ok(names.includes(n), n);
   assert.equal(db.prepare("SELECT name FROM users WHERE id = 1").get().name, "local");
   const { migrate } = await import("../src/db/database.js");
   migrate(db, cfg.sqlDir);
-  assert.equal(db.prepare("SELECT COUNT(*) AS n FROM schema_migrations").get().n, 3);
+  assert.equal(db.prepare("SELECT COUNT(*) AS n FROM schema_migrations").get().n, 4);
   assert.ok(db.prepare("PRAGMA table_info(notes_jobs)").all().some((c) => c.name === "pages"), "notes_jobs.pages");
   // the "one live job per video" rule is enforced by the database itself
   db.prepare("INSERT INTO videos (id) VALUES ('aaaaaaaaaaa')").run();

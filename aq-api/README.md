@@ -34,13 +34,15 @@ src/
     error-handler.js     404 fallback + JSON error replies
   routes/
     index.js             builds /api/v1 and shows the middleware order
-    health.js me.js sync.js playlists.js progress.js notes.js smart.js youtube-import.js
+    health.js me.js sync.js playlists.js progress.js notes.js smart.js ai.js youtube-import.js
     fonts.js             /static/fonts/* proxied from the worker
     ui-static.js         serves lecture-notes-ui (web assets only, no "." / "_" path parts)
   services/
     worker-client.js     HTTP client for the Python worker (127.0.0.1:5055)
     notes-service.js     notes jobs: start, poll, cache, expire, stream files
     smart-service.js     smart playlist runs: fingerprint, poll, store result
+    ai-keys-service.js   "bring your own AI key": users' provider keys, task -> provider, key resolution
+    key-box.js           AES-256-GCM encryption of stored keys (master secret AQ_KEY_SECRET / data/.key-secret)
     job-helpers.js       shared per-key lock, progress mapping, error mapping
   db/
     database.js          open SQLite, run sql/*.sql migrations, tx()
@@ -105,14 +107,16 @@ and notes calls answer `503 {"code":"py_offline"}`.
 | `PY_SMART_MODEL` | (empty) | optional model name for smart runs; empty = the worker's default for that provider |
 | `NOTES_REQUIRE_MEMBERSHIP` | `1` | `0` lets any user start notes for any video id (default: only videos in their own playlists) |
 | `RATE_LIMIT_PER_MIN` | `600` | requests per IP per minute for `/api/v1` |
-| `RATE_LIMIT_HEAVY_PER_MIN` | `20` | starting notes + YouTube imports per IP per minute |
+| `RATE_LIMIT_HEAVY_PER_MIN` | `20` | starting notes / smart runs, YouTube imports and AI key saves/tests per IP per minute |
+| `AQ_KEY_SECRET` | (empty) | master secret that encrypts users' AI keys: base64 of exactly 32 bytes (e.g. `node -e "console.log(require('crypto').randomBytes(32).toString('base64'))"`). Empty = a random secret is created once in `AQ_KEY_SECRET_FILE`. Changing/losing it makes stored keys unreadable (users reconnect them) |
+| `AQ_KEY_SECRET_FILE` | `aq-api/data/.key-secret` | where the auto-generated secret lives (created on the first saved key, owner-only permissions; `data/` is gitignored) |
 | `BODY_LIMIT` | `256kb` | JSON body limit (`/sync/import` allows 2mb) |
 | `LOG` | `1` | `0` silences the request log (method, path, status, time - never query strings, headers or bodies) |
 
 ## Endpoints (`/api/v1`)
 
 All JSON. Errors: `{"error": "message"}` with 400 (validation), 403 (origin / permission), 404, 409 (conflict, e.g. duplicate name or video),
-413, 422 (Python refused the job), 429 (rate limit or Python busy, with `Retry-After`), 502/503 (Python problems).
+413, 422 (Python refused the job), 409 `{error, code: "ai_key_required", provider, task}` (an AI start needs a key, see below), 429 (rate limit or Python busy, with `Retry-After`), 502/503 (Python problems).
 Everything except `health` runs through `authenticate` and is scoped to `req.user`.
 
 | Method + path | Purpose |
@@ -137,10 +141,23 @@ Everything except `health` runs through `authenticate` and is scoped to `req.use
 | `GET /notes/:videoId/draft` | live preview while running: the pages finished so far (404 until the first pages exist) |
 | `POST /playlists/:id/smart` | smart arrangement + topics to cover (the playlist name is the learning goal). 404 unknown playlist, 422 when it has < 2 or > 20 videos. **Cache:** a queued / running / ready run with the same fingerprint (sha256 of the goal + the sorted video ids) is returned -> 200 with `cached:true`; otherwise one Python job is started -> 202. A failed run never blocks a new one. Heavy rate limiter |
 | `GET /playlists/:id/smart` | the latest run of that playlist: `{state: none\|queued\|running\|ready\|error, pct, stage, message, error, fingerprint, current, generatedAt, provider, model, result?, usage?}`. `current:false` = the playlist changed since the run (the result is still returned). `result`/`usage` only when `ready`; they are stored in SQLite, so they survive restarts. Refreshes from Python while running; a Python 404 (restart) -> `error` "The analysis was interrupted - run it again" |
+| `GET /ai` | "bring your own AI key" overview: `{providers: [{id, label, prefix, keyUrl, connected, last4, status: ok\|failing\|missing, checkedAt, serverKey}], tasks: {notes\|smart\|assistant\|doubts: {provider, ready, default}}}`. `ready` = the user has a key for that provider or the worker has a server key. Never returns key material except `last4` |
+| `PUT /ai/keys/:provider` | `{key}` (`^[A-Za-z0-9_\-.]{20,200}$`). Tested via the worker (`POST /api/keys/test`), then encrypted and saved -> 200 `{provider, connected: true, last4, status: "ok"}`. 400 on bad format / unknown provider, or `{error, kind: invalid\|quota\|network\|other}` when the key does not work (not saved); 502 `py_offline` when the worker is down. Heavy rate limiter |
+| `POST /ai/keys/:provider/test` | re-tests the saved key and updates `status`/`checkedAt`: 200 same shape as PUT; a key that stopped working -> `status: "failing"` plus `error`, `kind`. 404 when no key is saved. Heavy rate limiter |
+| `DELETE /ai/keys/:provider` | 204 |
+| `PUT /ai/tasks/:task` | `{provider}` (or `null` = back to the default) -> `{task, provider, ready, default}`; 400 for an unknown task / provider |
 | `GET /import/youtube?url=` | proxies Python `/api/playlist` (only the validated `list=` id is forwarded, as a canonical URL) |
 | `POST /sync/import` | `{mode: "merge"\|"replace", playlists, progress}`: one-time import of the browser's localStorage, also used to push offline edits. Lenient (bad entries dropped); returns the full resulting state |
 
 Also: `GET /static/fonts/:file` (not under `/api`) streams the fonts the generated notes page references from Python.
+
+**Bring your own AI key.** Providers: `gemini`, `groq`, `nvidia`, `xai`, `huggingface` (`colab` is not BYOK). Tasks and their defaults:
+`notes` = `PY_NOTES_PROVIDER`, `smart` = `PY_SMART_PROVIDER`, `assistant` = `groq`, `doubts` = `nvidia`; a user's `PUT /ai/tasks/:task` wins.
+When `POST /notes/:videoId` or `POST /playlists/:id/smart` has to start a new worker job, the provider for the task is resolved:
+the user's saved key -> decrypted at that moment and sent to the worker as `api_key`; else the worker's own key
+(`GET {PY_NOTES_URL}/api/providers` -> `server_key`, cached 60 s) -> no key is sent; else `409 {error: "Connect <Label> to use this feature.",
+code: "ai_key_required", provider, task}`. Cached / running notes and runs never need a key. A smart run with a non-default provider
+ignores `PY_SMART_MODEL` (that model belongs to `PY_SMART_PROVIDER`).
 
 Smart runs (`sql/002_smart_runs.sql`, table `smart_runs`) are kept per playlist (deleted with it). The stored result must be a JSON object of at most 512 KB, otherwise the run becomes an `error`.
 
@@ -162,9 +179,11 @@ description 0-160, title 150, channel 80 (long titles are truncated, long names 
 | `playlist_videos` | PK `(playlist_pk, video_id)`, `position` (0..n-1), per-entry `title`, `channel`, `duration_sec`, `added_at` (cascade on playlist delete) |
 | `watch_progress` | PK `(user_id, video_id)`, `pos_sec`, `dur_sec`, `done`, `updated_ms` |
 | `smart_runs` (`002`) | `playlist_pk` (cascade), `fingerprint`, `job_id`, `status` queued/running/done/error, `pct`, `stage`, `message`, `error`, `provider`, `model`, `result_json`, `usage_json`, `checked_at`. Partial UNIQUE index on `(playlist_pk, fingerprint)` where status in (queued, running, done) |
-| `notes_jobs` | `video_id`, `job_id` (Python), `status` queued/running/done/error/expired, `pct`, `stage`, `message`, `error`, `requested_by`, `checked_at`. Partial UNIQUE index on `video_id` where status in (queued, running, done) = one live job per video |
+| `notes_jobs` | `video_id`, `job_id` (Python), `status` queued/running/done/error/expired, `pct`, `stage`, `message`, `error`, `requested_by`, `checked_at`, `pages` (`003`). Partial UNIQUE index on `video_id` where status in (queued, running, done) = one live job per video |
+| `ai_keys` (`004`) | PK `(user_id, provider)` (cascade on user delete), `ciphertext`, `iv` (12 random bytes), `tag` (GCM) - AES-256-GCM with AAD `userId:provider`; `last4`, `status` ok/failing, `checked_at`, `created_at`, `updated_at`. The plain key is never stored |
+| `ai_task_providers` (`004`) | PK `(user_id, task)` (cascade), `provider`, `updated_at` - the user's choice of provider per task |
 
-All SQL is parameterized (`?`); there is no string-built SQL with user input. New migrations: add `sql/002_*.sql`.
+All SQL is parameterized (`?`); there is no string-built SQL with user input. New migrations: add `sql/005_*.sql` (next number).
 
 ## Security notes
 
@@ -175,6 +194,9 @@ All SQL is parameterized (`?`); there is no string-built SQL with user input. Ne
 - Static serving only for web asset extensions, never dot-files, `_landing-backup`, `*.ps1` or docs.
 - Python is called only on fixed paths with validated ids; `PY_NOTES_URL` must be loopback; redirects from Python are refused.
 - Logs contain method, path, status, time only.
+- AI keys: only ever in request bodies (never URLs), encrypted at rest (AES-256-GCM, see `AQ_KEY_SECRET`), decrypted only when a job is sent to the worker,
+  never echoed back (only `last4`; worker messages are scrubbed of the key), never logged (the request logger and the `/dev` tracker record no bodies).
+  `/ai` responses are `Cache-Control: no-store`.
 
 ## Plugging in OAuth later
 

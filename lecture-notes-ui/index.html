@@ -24,6 +24,7 @@
   <link rel="stylesheet" href="css/expand.css">
   <link rel="stylesheet" href="css/achievements.css">
   <link rel="stylesheet" href="css/mirror.css">
+  <link rel="stylesheet" href="css/ai.css">
 </head>
 <body>
   <a class="skip" href="#view">Skip to content</a>
@@ -78,6 +79,8 @@
 
   <!-- 2. Shared UI pieces and features -->
   <script src="js/ui/dialog.js"></script>
+  <!-- AI keys ("bring your own key"): setup card + requireKey gate used by notes and Smart arrange below -->
+  <script src="js/features/ai/ai-keys.js"></script>
   <script src="js/features/notes/notes-jobs.js"></script>
   <script src="js/features/notes/note-button.js"></script>
   <script src="js/features/notes/notes-view.js"></script>
@@ -108,6 +111,8 @@
   <script src="js/features/dashboard/hud-gauges.js"></script>
   <script src="js/features/dashboard/sticky-board.js"></script>
   <script src="js/features/dashboard/dashboard.js"></script>
+  <!-- the "Connected AI" screen (#/ai) -->
+  <script src="js/features/ai/ai-settings.js"></script>
 
   <!-- 3. The app: routing + screens. Loaded last because it uses everything above. -->
   <div id="navbar-root"></div>

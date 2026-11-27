@@ -126,6 +126,9 @@ The structured notes (sections, blocks, diagrams, recall questions, glossary, re
 | GET | `/api/jobs/<id>/notes.pdf` | the PDF (download) |
 | GET | `/api/jobs/<id>/notes.html` | the HTML preview |
 | GET | `/api/jobs/<id>/draft.html` | live preview while the job runs: the pages finished so far (`pages` in the job status says how many) |
+| POST | `/api/keys/test` | JSON `{provider, api_key, model?}` -> `200 {ok:true}` or `200 {ok:false, kind: invalid/quota/network/other, error}`. One tiny real call (max 8 output tokens, 15 s timeout, no retries) to check a user's own key; `400` for bad input, unknown provider or `colab`; rate limited. The key is never logged or echoed. |
+| POST | `/api/smart` | JSON `{goal, videos:[{id,title,channel?,duration_sec?}], provider, model?, api_key?}` -> `202 {job_id}`; `api_key` (sent by aq-api with the user's own key) overrides the server key |
+| GET | `/api/smart/<id>` | smart-playlist progress / result |
 
 ## Tech stack
 

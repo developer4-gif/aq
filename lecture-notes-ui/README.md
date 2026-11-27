@@ -15,7 +15,8 @@ lecture-notes-ui/
     navbar.css                bottom navigation bar
     goals.css                 goals card on the dashboard
     sticky-board.css          sticky notes board (dashboard card + expanded board + note editor)
-    mirror.css                "obsidian glass" finish for the dashboard panels, core lens and 3D orbit (loaded last)
+    mirror.css                "obsidian glass" finish for the dashboard panels, core lens and 3D orbit
+    ai.css                    AI key setup card + "Connected AI" screen (#/ai) (loaded last)
     dashboard.css             dashboard grid, cards, stat tiles, heatmap, sessions list, "coming soon" screen
   js/
     vendor/
@@ -29,6 +30,9 @@ lecture-notes-ui/
       water-button.js         AQ.water     the "liquid glass" button
       click-spark.js          AQ.clickspark  sparks on every click
     features/
+      ai/
+        ai-keys.js            AQ.aiKeys    "bring your own AI key": requireKey/handleError gate + the setup card
+        ai-settings.js        AQ.aiSettings  the "Connected AI" screen (#/ai): providers, Test/Remove, which AI does what
       notes/
         notes-jobs.js         AQ.notesJobs, AQ.notes   "Get notes" jobs (start, poll, remember)
         note-button.js        AQ.noteButton            the Get notes / progress / View notes button
@@ -62,11 +66,11 @@ Every JS file starts with a header ("What this file does / How it fits / Start r
 The `<script>` tags in `index.html` run top to bottom. A file may only use `AQ.*` pieces from files **above** it (at load time; inside click handlers anything is fine).
 
 1. `js/core/util.js` (creates `window.AQ`), `store.js`, `api.js`
-2. `js/ui/dialog.js`, notes (`notes-jobs.js`, `note-button.js`, `notes-view.js`), `player.js`, `water-button.js`, `click-spark.js`, `smart-magic.js`, `split-view.js`, `import-playlist.js`, `smart-arrange.js`, `motion.js` (AQ.motion: spotlight, tilt, reveal, countUp, aurora), `expand.js` (AQ.expand: card -> full panel), `streak.js`, `achievements.js` (AQ.achievements: watches AQ.streak, wraps AQ.neural.mount), `navbar.js`
-   then the dashboard group: `js/vendor/chart.umd.js`, `activity-log.js`, `activity-hooks.js`, `goals.js`, `charts.js`, `sticky-board.js`, `dashboard.js`
+2. `js/ui/dialog.js`, `ai-keys.js` (AQ.aiKeys), notes (`notes-jobs.js`, `note-button.js`, `notes-view.js`), `player.js`, `water-button.js`, `click-spark.js`, `smart-magic.js`, `split-view.js`, `import-playlist.js`, `smart-arrange.js`, `motion.js` (AQ.motion: spotlight, tilt, reveal, countUp, aurora), `expand.js` (AQ.expand: card -> full panel), `streak.js`, `achievements.js` (AQ.achievements: watches AQ.streak, wraps AQ.neural.mount), `navbar.js`
+   then the dashboard group: `js/vendor/chart.umd.js`, `activity-log.js`, `activity-hooks.js`, `goals.js`, `charts.js`, `sticky-board.js`, `dashboard.js`, then `ai-settings.js`
 3. `js/app.js` last: it uses everything above and draws the first screen.
 
-CSS order matters too (later files can override earlier ones): `styles.css`, `smart-magic.css`, `streak.css`, `navbar.css`, `dashboard.css`, `goals.css`, `sticky-board.css`, `motion.css`, `expand.css`, `achievements.css`, `mirror.css` (last: it re-skins the dashboard).
+CSS order matters too (later files can override earlier ones): `styles.css`, `smart-magic.css`, `streak.css`, `navbar.css`, `dashboard.css`, `goals.css`, `sticky-board.css`, `motion.css`, `expand.css`, `achievements.css`, `mirror.css` (re-skins the dashboard), `ai.css`.
 
 The dashboard is a bento of glass cards: each card is compact and opens into a full view through `AQ.expand.attach` (dashboard.js, `renderFull`). `?open=<id>` (today, goals, time, best, playlists, continue, split, board, vitals, streak) opens one on load, e.g. `/?open=time#/dashboard`. There is no sample data: `js/core/demo-cleanup.js` (loaded first) removes once per browser what the old `?demo=` switches left behind.
 
@@ -145,6 +149,11 @@ Do not open index.html by double-click: the notes API only accepts `localhost` /
 **Import from YouTube** (`js/features/playlists/import-playlist.js`, button next to "New playlist"): paste a playlist link, "Fetch" (calls the notes server `GET /api/playlist?url=...`), preview (title, channel, N videos, total time, first thumbnails), edit the name (unique-name rule; "Title (2)" is suggested when taken) and description, then "Import N videos" creates a local copy with one storage write (`AQ.store.createWithVideos(name, desc, videos, source)`; `AQ.store.addVideos(pid, list)` is the batch add) and opens it. The playlist records `source: {type:"youtube", listId, url, importedAt}` and its detail header shows an "Imported from YouTube" badge + "Open on YouTube". Nothing syncs back; you can still add your own videos. Needs the notes server (restart it after updating so the new endpoint exists).
 
 Adding a video: paste a YouTube link (watch / youtu.be / shorts / embed / bare 11-char id). The id is validated, duplicates in the same playlist are rejected, and title/channel come from `https://www.youtube.com/oembed`. If that fails the video is added as "YouTube video <id>" and an "Edit details" link lets you fix the title (oEmbed has no duration, so duration is optional and edited by hand).
+
+## Connected AI (bring your own key)
+
+Needs aq-api (`/api/v1/ai...`). `#/ai` lists the AI providers (Gemini, Groq, NVIDIA, xAI, Hugging Face) with their state (connected •••• last4 / server key / failing / not connected), Connect / Replace / Test / Remove, and "Which AI does what" (provider per task: notes, smart, assistant, doubts; "Default" clears the override).
+"Get notes" and "Smart arrange" call `AQ.aiKeys.requireKey(task, start)` first: when the task's provider has no usable key, the setup card opens (provider key page, numbered steps, paste, "Test & save"; on window focus a key on the clipboard is offered) and the action continues once the key was saved. A `409 {code:"ai_key_required"}` from a start opens the same card via `AQ.aiKeys.handleError(json, retry)`. Without aq-api the actions run directly (the worker's own keys). Keys are never stored in the browser (no localStorage/sessionStorage, never in URLs); the input is cleared after saving and only `last4` comes back.
 
 ## Data model
 

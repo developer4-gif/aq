@@ -18,6 +18,7 @@ import { createRepo } from "./db/repository.js";
 import { createPyClient, assertPyUrl } from "./services/worker-client.js";
 import { createNotesService } from "./services/notes-service.js";
 import { createSmartService } from "./services/smart-service.js";
+import { createAiKeysService } from "./services/ai-keys-service.js";
 import { localAuth } from "./middleware/auth.js";
 import { securityHeaders } from "./middleware/security-headers.js";
 import { hostGuard, cors } from "./middleware/local-only.js";
@@ -48,8 +49,9 @@ export function createApp(config, deps = {}) {
   const py = createPyClient({ baseUrl: config.pyUrl, timeoutMs: config.notes.pyTimeoutMs, fetchImpl: tracker ? tracker.wrapFetch(fetchImpl) : fetchImpl });
 
   const onChange = tracker ? tracker.change : null;
-  const notes = createNotesService({ db, repo, py, config, clock, onChange });
-  const smart = createSmartService({ db, repo, py, config, clock, onChange });
+  const ai = createAiKeysService({ db, py, config, clock });
+  const notes = createNotesService({ db, repo, py, ai, config, clock, onChange });
+  const smart = createSmartService({ db, repo, py, ai, config, clock, onChange });
   const authenticate = deps.authenticate || localAuth;
 
   // -------------------------------------------------------------------------
@@ -86,7 +88,7 @@ export function createApp(config, deps = {}) {
   const generalLimiter = rateLimit(config.rate.general, deps.clock);
   const heavyLimiter = rateLimit(config.rate.heavy, deps.clock);
 
-  app.use("/api/v1", createApiRouter({ db, repo, py, notes, smart, config, authenticate, generalLimiter, heavyLimiter, version: VERSION }));
+  app.use("/api/v1", createApiRouter({ db, repo, py, notes, smart, ai, config, authenticate, generalLimiter, heavyLimiter, version: VERSION }));
   app.use("/api", notFoundHandler);                  // e.g. /api/v2/... or /api/anything
 
   // -------------------------------------------------------------------------

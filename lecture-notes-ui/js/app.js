@@ -779,9 +779,9 @@
   }
 
   /* ----- dashboard / AI / goals screens (dashboard.js) + bottom navbar (navbar.js) ----- */
-  var screen = null;               // {destroy()} of the mounted dashboard / coming-soon view
+  var screen = null;               // {destroy()} of the mounted dashboard / Connected AI / coming-soon view
   var SOON = {
-    ai: { title: "AI assistant", text: "Ask questions about your lectures. Coming soon.", doc: "AI" },
+    ai: { title: "AI assistant", text: "Ask questions about your lectures. Coming soon.", doc: "AI" },   // fallback when ai-settings.js is missing
     goals: { title: "Goals", text: "Set learning goals and track them. Coming soon.", doc: "Goals" }
   };
   function renderScreen(name) {
@@ -790,6 +790,9 @@
     if (name === "dashboard") {
       document.title = "Dashboard - AQ Learning";
       if (AQ.dashboardView) screen = AQ.dashboardView.mount(view);
+    } else if (name === "ai" && AQ.aiSettings) {
+      document.title = "Connected AI - AQ Learning";   // ai-settings.js: provider keys + which AI does what
+      screen = AQ.aiSettings.mount(view);
     } else {
       document.title = SOON[name].doc + " - AQ Learning";
       if (AQ.comingSoonView) screen = AQ.comingSoonView.mount(view, SOON[name]);

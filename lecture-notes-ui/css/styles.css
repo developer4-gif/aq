@@ -332,7 +332,7 @@ code { font-family: ui-monospace, Consolas, monospace; font-size: .92em; backgro
 .empty .add { width: 100%; max-width: 560px; margin: 8px 0 0; text-align: left; }
 
 /* ---------- toast ---------- */
-.toasts { position: fixed; left: 50%; bottom: 20px; transform: translateX(-50%); z-index: 150; width: min(92vw, 460px); pointer-events: none; }
+.toasts { position: fixed; left: 50%; bottom: 20px; transform: translateX(-50%); z-index: 1200; width: min(92vw, 460px); pointer-events: none; }
 .toast { display: flex; align-items: center; justify-content: space-between; gap: 16px; padding: 12px 16px; background: var(--white); color: var(--ink); border-radius: var(--r-md); box-shadow: 0 16px 40px rgba(0,0,0,.6); font-size: 14px; pointer-events: auto; animation: pop .25s var(--ease); }
 .toast span { overflow-wrap: anywhere; }
 .toast__btn { background: none; border: 0; padding: 4px 6px; font-weight: 600; text-decoration: underline; text-underline-offset: 3px; color: var(--ink); white-space: nowrap; }
@@ -346,7 +346,7 @@ code { font-family: ui-monospace, Consolas, monospace; font-size: .92em; backgro
 .empty--inline { padding: clamp(32px, 6vw, 56px) 20px; }
 
 /* ---------- modal ---------- */
-.modal { position: fixed; inset: 0; z-index: 100; display: grid; place-items: center; padding: 16px; }
+.modal { position: fixed; inset: 0; z-index: 1100;   /* above the bottom navbar (900) and expanded panels (1000) */ display: grid; place-items: center; padding: 16px; }
 .modal__backdrop { position: absolute; inset: 0; background: rgba(0,0,0,.84); backdrop-filter: blur(6px); animation: fade .2s ease; }
 .modal__dialog { position: relative; width: min(100%, 520px); max-height: calc(100vh - 32px); max-height: calc(100dvh - 32px); overflow: auto; background: var(--panel); border: 1px solid var(--line-strong); border-radius: var(--r-lg); padding: clamp(20px, 4vw, 32px); animation: pop .25s var(--ease); outline: none; }
 .modal__dialog--wide { width: min(100%, 880px); }

@@ -23,6 +23,7 @@ How the file is organised
 4. ``_Client``      - builds requests, retries HTTP errors, extracts text, asks for JSON.
 5. Pipeline helpers - single pass, parallel single pass, digest, compose, map-reduce.
 6. ``generate_notes`` - the public entry point.
+7. ``check_key``    - one tiny call to test a user's key (worker route POST /api/keys/test).
 
 The API key is only ever put in a request header (never a URL) and is scrubbed from every error
 message.  Size / token reasoning per provider is explained in ``ai/providers.py``.
@@ -847,3 +848,63 @@ def generate_notes(transcript: dict, *, provider: str, api_key: str, model: str 
         raise LLMError(f"Unexpected error while generating notes ({type(e).__name__}). Please retry.") from None
     report(100, "Notes ready.")
     return notes
+
+
+# --------------------------------------------------------------------------- #
+# 7. Testing a user's key ("bring your own key")
+# --------------------------------------------------------------------------- #
+
+KEY_CHECK_TIMEOUT = 15        # seconds; one tiny request, no retries
+KEY_CHECK_MAX_TOKENS = 8
+_KEY_PROBLEM = re.compile(r"api[ _-]?key|api_key_invalid|incorrect.{0,20}key|invalid.{0,20}(key|token)"
+                          r"|unauthori[sz]ed|authenticat|permission[ _]denied", re.I)
+
+
+def check_key(provider: str, api_key: str, model: str | None = None,
+              timeout: float = KEY_CHECK_TIMEOUT) -> dict:
+    """Make the smallest possible real call with ``api_key`` and say whether the key works.
+
+    Returns ``{"ok": True}`` or ``{"ok": False, "kind": "invalid"|"quota"|"network"|"other",
+    "error": "<one friendly line>"}``.  One request, no retries, short timeout.  The key goes
+    only into a request header and never into the returned text.  Raises ``LLMError`` for an
+    unsupported provider (Colab), an empty/odd key or a bad model name.
+    """
+    if provider not in PROVIDERS or (provider != "gemini" and provider not in _ENDPOINTS):
+        raise LLMError("Key testing is not available for this provider.")
+    key = _clean_key(api_key)
+    model = _check_model_name(provider, model)
+    client = _Client(provider, key, model)
+    client.json_mode = client.schema_ok = False   # plain text: JSON mode needs a "json" prompt
+    client.reasoning_effort = None
+    url, headers, body = client.build_request("Answer with one word.", "Say OK.", KEY_CHECK_MAX_TOKENS, 0.0)
+    if provider == "gemini":
+        body["generationConfig"].pop("responseMimeType", None)
+    label = client.label
+
+    def fail(kind: str, msg: str) -> dict:
+        return {"ok": False, "kind": kind, "error": _scrub(msg, key, 300)}
+
+    try:
+        resp = requests.post(url, headers=headers, json=body, timeout=(min(5.0, timeout), timeout))
+    except requests.RequestException:
+        return fail("network", f"Couldn't reach {label} to test the key. Check your internet connection and try again.")
+
+    status = resp.status_code
+    if 200 <= status < 300:
+        return {"ok": True}
+    body_text = ""
+    try:
+        body_text = resp.text or ""
+    except Exception:  # noqa: BLE001
+        pass
+    detail = client._http_error(status, resp, body_text).detail  # scrubbed, lower-cased
+    if status in (401, 403) or (status == 400 and _KEY_PROBLEM.search(detail)):
+        return fail("invalid", f"This key was rejected by {label}. Check you copied all of it.")
+    if status in (402, 429):
+        return fail("quota", f"{label} accepted the key but says its rate limit or quota is used up. "
+                             "Wait a minute and try again, or check your plan.")
+    if status in (408, 500, 502, 503, 504, 529):
+        return fail("other", f"{label} is temporarily unavailable (HTTP {status}). Please try again in a minute.")
+    if status == 404:
+        return fail("other", f"{label} does not know the model '{_scrub(model, key, 80)}' (HTTP 404).")
+    return fail("other", f"{label} could not test the key (HTTP {status}).")

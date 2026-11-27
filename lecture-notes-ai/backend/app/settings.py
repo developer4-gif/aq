@@ -60,6 +60,8 @@ FALLBACK_PROVIDERS = {
               "key_hint": "Key printed by the Colab server cell"},
 }
 PROVIDER_ORDER = ["gemini", "groq", "xai", "huggingface", "nvidia", "colab"]
+# providers whose keys a user may bring and test (POST /api/keys/test); Colab is self-hosted, not BYOK
+BYOK_PROVIDERS = [p for p in PROVIDER_ORDER if p != "colab"]
 
 # ----------------------------------------------------------------------------------------------
 # 4. Messages

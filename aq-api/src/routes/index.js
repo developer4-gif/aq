@@ -8,7 +8,7 @@
      3. authenticate            (sets req.user)
      4. /me, /sync/import       (sync has its own 2mb JSON parser, so it comes before the shared one)
      5. express.json()          (shared body parser, config.bodyLimit)
-     6. playlists, progress, notes, smart, YouTube import
+     6. playlists, progress, notes, smart, AI keys, YouTube import
      7. anything else -> 404
    Read next: routes/playlists.js */
 import express from "express";
@@ -20,9 +20,10 @@ import { playlistRoutes } from "./playlists.js";
 import { progressRoutes } from "./progress.js";
 import { notesRoutes } from "./notes.js";
 import { smartRoutes } from "./smart.js";
+import { aiRoutes } from "./ai.js";
 import { youtubeImportRoutes } from "./youtube-import.js";
 
-export function createApiRouter({ db, repo, py, notes, smart, config, authenticate, generalLimiter, heavyLimiter, version }) {
+export function createApiRouter({ db, repo, py, notes, smart, ai, config, authenticate, generalLimiter, heavyLimiter, version }) {
   const api = express.Router();
 
   api.use(generalLimiter);
@@ -35,6 +36,7 @@ export function createApiRouter({ db, repo, py, notes, smart, config, authentica
   api.use(progressRoutes(repo));
   api.use(notesRoutes(notes, heavyLimiter));
   api.use(smartRoutes(smart, heavyLimiter));
+  api.use(aiRoutes(ai, heavyLimiter));
   api.use(youtubeImportRoutes(py, config, heavyLimiter));
   api.use(notFoundHandler);
 

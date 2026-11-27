@@ -89,6 +89,7 @@ class State:
         """The fields of a note job that the browser may see (never keys)."""
         with self.lock:
             out = {k: job[k] for k in ("status", "stage", "pct", "message") if k in job}
+            out["pages"] = int(job.get("pages") or 0)   # sections already readable in draft.html
             for k in ("error", "meta", "links", "warning"):
                 if job.get(k):
                     out[k] = job[k]

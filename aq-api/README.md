@@ -131,9 +131,10 @@ Everything except `health` runs through `authenticate` and is scoped to `req.use
 | `GET /progress` | `{progress: {videoId: {pos, dur, done, updated}}}` (same shape as the UI's `aq.watch.v1`) |
 | `GET /progress/:videoId` / `PUT /progress/:videoId` | `PUT {pos, dur, done, updated?}`; an `updated` older than the stored one is ignored (`stale: true`) |
 | `GET /notes` | every record that is queued / running / ready (database only) |
-| `GET /notes/:videoId` | `{state: none\|queued\|running\|ready\|error, pct, stage, message, error, jobId}` (refreshes from Python) |
+| `GET /notes/:videoId` | `{state: none\|queued\|running\|ready\|error, pct, stage, message, error, jobId, pages}` (refreshes from Python; `pages` = notebook pages already readable while running) |
 | `POST /notes/:videoId` | start notes. **Cache:** ready -> 200 immediately (`cached:true`); already running -> 200 with its progress; otherwise starts one Python job -> 202. One live job per video across all users |
 | `GET /notes/:videoId/html`, `/pdf` | streams the finished file from Python (404 when not ready or expired) |
+| `GET /notes/:videoId/draft` | live preview while running: the pages finished so far (404 until the first pages exist) |
 | `POST /playlists/:id/smart` | smart arrangement + topics to cover (the playlist name is the learning goal). 404 unknown playlist, 422 when it has < 2 or > 20 videos. **Cache:** a queued / running / ready run with the same fingerprint (sha256 of the goal + the sorted video ids) is returned -> 200 with `cached:true`; otherwise one Python job is started -> 202. A failed run never blocks a new one. Heavy rate limiter |
 | `GET /playlists/:id/smart` | the latest run of that playlist: `{state: none\|queued\|running\|ready\|error, pct, stage, message, error, fingerprint, current, generatedAt, provider, model, result?, usage?}`. `current:false` = the playlist changed since the run (the result is still returned). `result`/`usage` only when `ready`; they are stored in SQLite, so they survive restarts. Refreshes from Python while running; a Python 404 (restart) -> `error` "The analysis was interrupted - run it again" |
 | `GET /import/youtube?url=` | proxies Python `/api/playlist` (only the validated `list=` id is forwarded, as a canonical URL) |

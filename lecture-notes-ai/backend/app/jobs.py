@@ -15,6 +15,8 @@ from __future__ import annotations
 
 import json
 import logging
+import os
+import threading
 import traceback
 
 from .helpers import format_duration, redact
@@ -54,13 +56,74 @@ def scaled_progress(state: State, job: dict, lo: float, hi: float, stage: str):
 
 
 # ----------------------------------------------------------------------------------------------
-# 2. Note job
+# 2. Live preview (draft.html while the notes are still being written)
+# ----------------------------------------------------------------------------------------------
+def draft_writer(state: State, job: dict, job_dir, transcript: dict, llm, pdf, secrets: list):
+    """Return an ``on_sections`` callback that renders the finished sections so far to draft.html.
+
+    Drawing runs on its own background thread (only the newest set of sections is drawn), so the
+    preview never slows down the AI calls.  The page is written to a temp file and swapped in, so a
+    reader never gets half a file.  ``job['pages']`` tells the browser how many pages are ready.
+    ``on_sections.close()`` stops the thread; failures only log a warning.
+    """
+    validate = getattr(llm, "validate_notes", None)
+    cond = threading.Condition()
+    box = {"latest": None, "closed": False}
+
+    def draw(raw_sections: list) -> None:
+        partial = validate({"sections": raw_sections}, transcript)
+        n = len(partial.get("sections") or [])
+        if n <= int(job.get("pages") or 0):
+            return
+        html = pdf.render_html(partial)
+        if job.get("status") != "running":
+            return
+        job_dir.mkdir(parents=True, exist_ok=True)
+        tmp = job_dir / "draft.html.tmp"
+        tmp.write_text(html, encoding="utf-8")
+        os.replace(tmp, job_dir / "draft.html")
+        state.update(job, pages=n)
+
+    def loop() -> None:
+        while True:
+            with cond:
+                while box["latest"] is None and not box["closed"]:
+                    cond.wait()
+                if box["closed"]:
+                    return
+                raw, box["latest"] = box["latest"], None
+            try:
+                draw(raw)
+            except Exception as e:  # the preview is optional: never fail the job for it
+                log.warning("draft preview failed: %s", redact(e, secrets))
+
+    def on_sections(raw_sections: list) -> None:
+        if validate is None:
+            return
+        with cond:
+            if not box["closed"]:
+                box["latest"] = raw_sections
+                cond.notify()
+
+    def close() -> None:
+        with cond:
+            box["closed"] = True
+            cond.notify()
+
+    threading.Thread(target=loop, name="lna-draft", daemon=True).start()
+    on_sections.close = close
+    return on_sections
+
+
+# ----------------------------------------------------------------------------------------------
+# 3. Note job
 # ----------------------------------------------------------------------------------------------
 def run_note_job(state: State, job_id: str, url: str, provider: str, api_key: str,
                  model: str | None, groq_key: str | None):
     job = state.jobs[job_id]
     secrets = [api_key, groq_key]
     job_dir = state.output_dir / job_id
+    on_sections = None   # live preview writer (see draft_writer)
     try:
         state.update(job, status="running", stage="transcript", pct=1, message="Fetching transcript...")
         try:
@@ -83,8 +146,16 @@ def run_note_job(state: State, job_id: str, url: str, provider: str, api_key: st
                      message="Transcript ready. Writing notes...")
 
         # Step 2: notes (25-85 %)
-        notes = llm.generate_notes(transcript, provider=provider, api_key=api_key, model=model,
-                                   progress=scaled_progress(state, job, 25, 85, "notes"))
+        on_sections = draft_writer(state, job, job_dir, transcript, llm, pdf, secrets)
+        try:
+            notes = llm.generate_notes(transcript, provider=provider, api_key=api_key, model=model,
+                                       progress=scaled_progress(state, job, 25, 85, "notes"),
+                                       on_sections=on_sections)
+        except TypeError as e:  # an engine without live preview support
+            if "on_sections" not in str(e):
+                raise
+            notes = llm.generate_notes(transcript, provider=provider, api_key=api_key, model=model,
+                                       progress=scaled_progress(state, job, 25, 85, "notes"))
         job_dir.mkdir(parents=True, exist_ok=True)
         (job_dir / "notes.json").write_text(json.dumps(notes, ensure_ascii=False, indent=2), encoding="utf-8")
         try:  # prefer the notes' own title if the model produced a nicer one
@@ -149,12 +220,18 @@ def run_note_job(state: State, job_id: str, url: str, provider: str, api_key: st
                       redact(traceback.format_exc(), secrets))
         state.update(job, status="error", error=msg[:600])
     finally:
+        if on_sections is not None:
+            on_sections.close()
+            try:  # the live preview is only for while the job runs
+                (job_dir / "draft.html").unlink(missing_ok=True)
+            except OSError:
+                pass
         # drop references to the keys as soon as possible
         secrets.clear()
 
 
 # ----------------------------------------------------------------------------------------------
-# 3. Smart-playlist job
+# 4. Smart-playlist job
 # ----------------------------------------------------------------------------------------------
 def run_smart_job(state: State, job_id: str, goal: str, videos: list[dict], provider: str,
                   api_key: str, model: str | None):

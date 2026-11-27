@@ -1117,3 +1117,20 @@ def test_cover_takeaways_optional_and_validated():
     raw["cover"] = {**raw["cover"], "takeaways": ["a", "", "b"] + ["x%d" % i for i in range(10)]}
     got = validate_notes(raw)["cover"]["takeaways"]
     assert got[:2] == ["a", "b"] and len(got) == notes_schema.MAX_COVER_TAKEAWAYS
+
+
+def test_reporter_sections_hook_is_safe():
+    """The live-preview hook gets a copy of the sections, and a broken hook never raises."""
+    from notes_engine import llm as L
+    got = []
+    r = L._Reporter(None, got.append)
+    secs = [{"title": "a"}]
+    r.sections(secs)
+    r.sections([])                      # nothing to show -> not called
+    secs.append({"title": "b"})         # later changes do not leak into what was handed over
+    assert got == [[{"title": "a"}]]
+
+    def boom(_):
+        raise RuntimeError("x")
+    L._Reporter(None, boom).sections([{"title": "a"}])   # must not raise
+    L._Reporter(None).sections([{"title": "a"}])         # no hook -> no-op

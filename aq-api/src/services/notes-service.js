@@ -48,11 +48,13 @@ export function createNotesService({ db, repo, py, config, clock = Date.now, onC
 
   /** Row -> what the UI sees. No row -> state "none". */
   function toPublic(videoId, row, extra = {}) {
-    if (!row) return { videoId, state: "none", pct: 0, stage: "", message: "", error: "", jobId: null, ...extra };
+    if (!row) return { videoId, state: "none", pct: 0, stage: "", message: "", error: "", jobId: null, pages: 0, ...extra };
     const state = PUBLIC_STATE[row.status];
     return {
       videoId, state, pct: state === "ready" ? 100 : row.pct, stage: row.stage, message: row.message,
-      error: row.error, jobId: row.status === "expired" ? null : row.job_id, ...extra
+      error: row.error, jobId: row.status === "expired" ? null : row.job_id,
+      pages: state === "running" ? row.pages || 0 : 0,   // live preview pages (draft) while running
+      ...extra
     };
   }
 
@@ -74,7 +76,9 @@ export function createNotesService({ db, repo, py, config, clock = Date.now, onC
     } else if (job.status === "error") {
       updateRow(row.id, { status: "error", error: short(job.error || "The notes engine reported an error."), message: short(job.error || "Error"), checked_at: clock() });
     } else {
-      updateRow(row.id, inProgressFields(row, job, clock));
+      const pages = Number(job.pages);
+      updateRow(row.id, { ...inProgressFields(row, job, clock),
+        pages: Number.isFinite(pages) ? Math.max(row.pages || 0, Math.min(100, Math.round(pages))) : row.pages || 0 });
     }
     return findRowById(row.id);
   }
@@ -136,9 +140,19 @@ export function createNotesService({ db, repo, py, config, clock = Date.now, onC
     });
   }
 
-  /** The finished file for a video: a Response from the worker to stream through. Throws 404 when there is none. */
+  /** The finished file for a video: a Response from the worker to stream through. Throws 404 when there is none.
+      kind "draft" = the live preview of the pages finished so far (only while the job runs). */
   async function file(videoId, kind) {
     const row = findLiveRow(videoId);
+    if (kind === "draft") {
+      if (!row || row.status !== "running" || !row.pages) throw new HttpError(404, "No pages are ready yet.");
+      const res = await py.raw(`/api/jobs/${row.job_id}/draft.html`);
+      if (!res.ok) {
+        await res.body?.cancel();
+        throw new HttpError(404, "No pages are ready yet.");
+      }
+      return res;
+    }
     if (!row || row.status !== "done") throw new HttpError(404, "Notes are not ready for this video.");
     const res = await py.raw(`/api/jobs/${row.job_id}/notes.${kind}`);
     if (res.status === 404) {

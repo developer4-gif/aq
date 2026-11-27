@@ -40,6 +40,7 @@ import math
 import os  # noqa: F401 - kept for backward compatibility of ``llm.os``
 import random
 import re
+import threading
 import time
 from concurrent.futures import ThreadPoolExecutor
 from typing import Any, Callable
@@ -417,10 +418,22 @@ def _get_chunker() -> Callable[..., list[dict]]:
 
 
 class _Reporter:
-    """Wraps the user's progress callback: clamps percent to 0-100 and swallows callback errors."""
+    """Wraps the user's progress callback: clamps percent to 0-100 and swallows callback errors.
 
-    def __init__(self, cb: Progress | None):
+    ``sections(list)`` hands the finished sections so far (raw, in lecture order) to the optional
+    ``on_sections`` callback, so the app can show pages while the rest is still being written.
+    """
+
+    def __init__(self, cb: Progress | None, on_sections: Callable[[list], None] | None = None):
         self.cb = cb
+        self.on_sections = on_sections
+
+    def sections(self, so_far: list) -> None:
+        if self.on_sections and so_far:
+            try:
+                self.on_sections(list(so_far))
+            except Exception:  # noqa: BLE001 - a broken preview must not kill the job
+                pass
 
     def __call__(self, pct: int, msg: str) -> None:
         if self.cb:
@@ -483,7 +496,23 @@ def _parallel_single(client: _Client, transcript: dict, text_chars: int, meta: d
         n = max(1, min(profile["max_sections_per_call"], round(n_target * len(sl["text"]) / total)))
         jobs.append((i, sl["text"], n))
     done = {"n": 0}
+    finished: dict[int, list] = {}   # slice number -> its sections (for the live preview)
+    preview_lock = threading.Lock()
     report(10, f"Writing {len(jobs)} notebook parts in parallel...")
+
+    def preview(i: int, part: list) -> None:
+        """Hand the sections of the leading run of finished slices to the live preview."""
+        with preview_lock:
+            finished[i] = part
+            if i != 0 and 0 not in finished:
+                return
+            joined: list = []
+            k = 0
+            while k in finished:
+                joined = _join_parts(joined, finished[k]) if joined else list(finished[k])
+                k += 1
+            if i < k:   # this slice extended (or is inside) the leading run
+                report.sections(joined)
 
     def tick() -> None:
         done["n"] += 1
@@ -514,6 +543,7 @@ def _parallel_single(client: _Client, transcript: dict, text_chars: int, meta: d
             if _usable_count(best) >= _coverage_needed(n):
                 break
         tick()
+        preview(i, best)
         return best
 
     def write_front() -> dict:
@@ -674,6 +704,7 @@ def _map_reduce(client: _Client, transcript: dict, meta: dict, report: _Reporter
         n = max(1, round(share))
         titles = [s.get("title", "") for s in sections if isinstance(s, dict)]
         sections += _compose_covered(client, meta, batch, n, cap, titles, b_i + 1, len(batches))
+        report.sections(sections)
     if _usable_count(sections) < _coverage_needed(target):
         report(86, "Fewer pages than the lecture length suggests; the video may contain little teachable content.")
 
@@ -783,11 +814,13 @@ def _write_raw_notes(client: _Client, transcript: dict, meta: dict, report: _Rep
 
 
 def generate_notes(transcript: dict, *, provider: str, api_key: str, model: str | None = None,
-                   progress: Progress | None = None) -> dict:
+                   progress: Progress | None = None,
+                   on_sections: Callable[[list], None] | None = None) -> dict:
     """Transcript -> validated Notes dict. Raises LLMError (user-safe message) on failure.
 
     ``transcript`` is what ``ingest.get_transcript`` returns; ``progress(stage, pct, msg)`` is
-    optional and is called with stage ``"notes"``.
+    optional and is called with stage ``"notes"``.  ``on_sections(raw_sections)`` (optional) is
+    called each time more finished sections are available, in lecture order (live preview).
     """
     # Step 1: check the inputs
     if provider not in PROVIDERS:
@@ -799,7 +832,7 @@ def generate_notes(transcript: dict, *, provider: str, api_key: str, model: str 
 
     # Step 2: write the notes, turning every unexpected error into a safe message
     client = _Client(provider, key, model)
-    report = _Reporter(progress)
+    report = _Reporter(progress, on_sections)
     meta = _meta_for_prompt(transcript)
     try:
         report(2, f"Preparing transcript for {client.label}...")

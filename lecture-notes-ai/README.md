@@ -109,7 +109,7 @@ pdf      Notes -> self-contained HTML (inline fonts, hand-drawn SVG diagrams)
          -> headless Edge/Chrome -> A4 PDF                                         85-100 %
 ```
 
-The web server (`backend/app/server.py`) runs each request as a background job (max 2 at a time), keeps its status in memory and writes `notes.json`, `notes.html` and `notes.pdf` to `backend/output/<job_id>/`. The page polls `/api/jobs/<id>` about once a second; job folders older than 24 hours are deleted at startup. If the PDF step fails (for example no Edge/Chrome) but the notes were written, you still get the preview and the JSON, plus a short warning.
+The web server (`backend/app/server.py`) runs each request as a background job (max 2 at a time), keeps its status in memory and writes `notes.json`, `notes.html` and `notes.pdf` to `backend/output/<job_id>/`. The page polls `/api/jobs/<id>` about once a second; job folders older than 24 hours are deleted at startup. While the AI is still writing, each finished batch of sections is drawn to `draft.html` on a background thread (live preview), so readers can start on the first pages; the draft is deleted when the job ends. If the PDF step fails (for example no Edge/Chrome) but the notes were written, you still get the preview and the JSON, plus a short warning.
 
 ### Notes format
 
@@ -125,6 +125,7 @@ The structured notes (sections, blocks, diagrams, recall questions, glossary, re
 | GET | `/api/jobs/<id>/notes.json` | the structured notes |
 | GET | `/api/jobs/<id>/notes.pdf` | the PDF (download) |
 | GET | `/api/jobs/<id>/notes.html` | the HTML preview |
+| GET | `/api/jobs/<id>/draft.html` | live preview while the job runs: the pages finished so far (`pages` in the job status says how many) |
 
 ## Tech stack
 

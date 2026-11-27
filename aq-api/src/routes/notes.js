@@ -30,6 +30,13 @@ export function notesRoutes(notes, heavyLimiter) {
     await pipeFile(res, upstream, ["content-type", "content-security-policy", "content-length"]);
   });
 
+  // live preview while the notes are being written: the pages finished so far
+  router.get("/notes/:videoId/draft", async (req, res) => {
+    const upstream = await notes.file(videoId(req.params.videoId), "draft");
+    res.set("Cache-Control", "no-store");
+    await pipeFile(res, upstream, ["content-type", "content-security-policy", "content-length"]);
+  });
+
   router.get("/notes/:videoId/pdf", async (req, res) => {
     const upstream = await notes.file(videoId(req.params.videoId), "pdf");
     await pipeFile(res, upstream, ["content-type", "content-disposition", "content-length"]);

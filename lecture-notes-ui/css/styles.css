@@ -440,6 +440,17 @@ code { font-family: ui-monospace, Consolas, monospace; font-size: .92em; backgro
 .nview__sheet:nth-child(2) { height: min(80%, 380px); flex-basis: 260px; }
 @media (max-width: 700px) { .nview__sheet:not(:nth-child(2)) { display: none; } }
 @keyframes nview-shimmer { to { background-position: -120% 0; } }
+/* live preview while the notes are being written: frames overlap so new pages swap in without a flash */
+.nview__stage--live { display: grid; grid-template: 1fr / 1fr; }
+.nview__stage--live .nview__frame { grid-area: 1 / 1; }
+.nview__frame--next { pointer-events: none; }
+.nview__live { position: absolute; left: 50%; bottom: clamp(10px, 2.4vw, 26px); transform: translateX(-50%); z-index: 2; display: flex; align-items: center; gap: 10px; max-width: calc(100% - 32px); padding: 8px 10px 8px 14px; border-radius: 999px; border: 1px solid rgba(255,255,255,.14); background: rgba(12,12,14,.86); -webkit-backdrop-filter: blur(10px); backdrop-filter: blur(10px); box-shadow: 0 8px 30px rgba(0,0,0,.45); color: #f2f2f2; font-size: 13px; white-space: nowrap; }
+.nview__live-text { overflow: hidden; text-overflow: ellipsis; }
+.nview__live-dot { flex: none; width: 8px; height: 8px; border-radius: 50%; background: var(--accent); box-shadow: 0 0 0 0 var(--accent); animation: nview-live 1.6s ease-out infinite; }
+@keyframes nview-live { 0% { box-shadow: 0 0 0 0 color-mix(in srgb, var(--accent) 60%, transparent); } 100% { box-shadow: 0 0 0 9px transparent; } }
+.nview__live-more { flex: none; border: 0; border-radius: 999px; padding: 5px 11px; background: var(--accent); color: #0b0b0c; font: inherit; font-weight: 600; cursor: pointer; }
+.nview__live-more[hidden] { display: none; }
+.nview__live-more:focus-visible { outline: 2px solid #fff; outline-offset: 2px; }
 .nview__hint { position: absolute; left: 0; right: 0; bottom: 14px; margin: 0; text-align: center; font-size: 13px; color: var(--muted); }
 .nview__hint a { color: var(--text); text-decoration: underline; text-underline-offset: 3px; }
 .nview__body--state { display: flex; align-items: center; justify-content: center; padding: var(--gutter); overflow: auto; background: radial-gradient(60% 50% at 50% 40%, #151517, #0b0b0c); }
@@ -460,7 +471,7 @@ code { font-family: ui-monospace, Consolas, monospace; font-size: .92em; backgro
   .nview__stage { padding: 0; }
   .nview__frame { border-radius: 0; }
 }
-@media (prefers-reduced-motion: reduce) { .nview__sheet, .nview__card { animation: none !important; } .nview__frame { transform: none; } }
+@media (prefers-reduced-motion: reduce) { .nview__sheet, .nview__card, .nview__live-dot { animation: none !important; } .nview__frame { transform: none; } }
 
 /* C1: notes button */
 .nbtn {

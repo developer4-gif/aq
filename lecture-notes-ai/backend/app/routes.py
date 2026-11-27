@@ -203,12 +203,14 @@ def register_routes(app: Flask, state: State) -> None:
     # ------------------------------------------------------------------------------------------
     # 5. Job files (notes.json / notes.pdf / notes.html)
     # ------------------------------------------------------------------------------------------
-    def job_file(job_id: str, name: str):
-        """Path of a finished job's file, or None. Refuses anything outside the output folder."""
+    def job_file(job_id: str, name: str, *, while_running: bool = False):
+        """Path of a finished job's file, or None. Refuses anything outside the output folder.
+
+        ``while_running`` allows the live preview (draft.html) before the job is done."""
         if not valid_job_id(job_id):
             return None
         job = state.jobs.get(job_id)
-        if job is not None and job["status"] != "done":
+        if job is not None and job["status"] != "done" and not (while_running and job["status"] == "running"):
             return None
         path = (state.output_dir / job_id / name)
         try:
@@ -239,7 +241,14 @@ def register_routes(app: Flask, state: State) -> None:
 
     @app.get("/api/jobs/<job_id>/notes.html")
     def notes_html(job_id):
-        path = job_file(job_id, "notes.html")
+        return _html_page(job_file(job_id, "notes.html"))
+
+    @app.get("/api/jobs/<job_id>/draft.html")
+    def draft_html(job_id):
+        """Live preview: the pages finished so far, while the rest is still being written."""
+        return _html_page(job_file(job_id, "draft.html", while_running=True))
+
+    def _html_page(path):
         if path is None:
             return bad("File not found.", 404)
         html = path.read_text(encoding="utf-8", errors="replace")

@@ -132,7 +132,8 @@ test("migrations are idempotent and create the expected tables", async () => {
   assert.equal(db.prepare("SELECT name FROM users WHERE id = 1").get().name, "local");
   const { migrate } = await import("../src/db/database.js");
   migrate(db, cfg.sqlDir);
-  assert.equal(db.prepare("SELECT COUNT(*) AS n FROM schema_migrations").get().n, 2);
+  assert.equal(db.prepare("SELECT COUNT(*) AS n FROM schema_migrations").get().n, 3);
+  assert.ok(db.prepare("PRAGMA table_info(notes_jobs)").all().some((c) => c.name === "pages"), "notes_jobs.pages");
   // the "one live job per video" rule is enforced by the database itself
   db.prepare("INSERT INTO videos (id) VALUES ('aaaaaaaaaaa')").run();
   const ins = (s) => db.prepare("INSERT INTO notes_jobs (video_id, status, created_at, updated_at) VALUES ('aaaaaaaaaaa', ?, 'x', 'x')").run(s);

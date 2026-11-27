@@ -14,11 +14,13 @@
 /* AQ Learning - notes jobs manager for the Lecture Notes AI server (http://127.0.0.1:5055).
 
    AQ.notesJobs (the shared brain; rows, the player and the notes button all read it):
-     status(videoId)      -> {state:'none'|'queued'|'running'|'ready'|'error', pct:0-100, stage, message, jobId, error}
+     status(videoId)      -> {state:'none'|'queued'|'running'|'ready'|'error', pct:0-100, stage, message, jobId, error,
+                              pages (notebook pages already readable while running)}
      start(video)         -> starts a job unless one is already queued / running / ready ({id,title})
      retry(videoId)       -> forget the old result and start again
      subscribe(fn)        -> fn(videoId, status) on every change; returns an unsubscribe function
      urls(videoId)        -> {html, pdf} (absolute URLs on the notes server) or null unless the notes are ready
+     draftUrl(videoId)    -> URL of the live preview (pages finished so far) while running, else null
 
    Jobs live in the server's memory (a restart loses them -> 404), so {videoId:{jobId,state}} is kept in localStorage
    (`aq.notes.v1`), queued / running jobs resume polling after a reload and ready ones are re-checked lazily.
@@ -64,7 +66,7 @@
     } catch (err) { /* storage blocked: keep working in memory */ }
   }
   function make(state, jobId) {
-    return { state: state, pct: state === "ready" ? 100 : 0, stage: "", message: "", jobId: jobId || null, error: "",
+    return { state: state, pct: state === "ready" ? 100 : 0, stage: "", message: "", jobId: jobId || null, error: "", pages: 0,
              startedAt: Date.now(), needsCheck: false, polling: false, fails: 0, video: null };
   }
   function load() {
@@ -85,9 +87,9 @@
   // ===== 2. public reads =====
   function snapshot(id) {
     var e = entries[id];
-    if (!e) return { state: "none", pct: 0, stage: "", message: "", jobId: null, error: "" };
+    if (!e) return { state: "none", pct: 0, stage: "", message: "", jobId: null, error: "", pages: 0 };
     return { state: e.state, pct: Math.max(0, Math.min(100, Math.round(e.pct || 0))), stage: e.stage || "",
-             message: e.message || "", jobId: e.jobId, error: e.error || "" };
+             message: e.message || "", jobId: e.jobId, error: e.error || "", pages: e.state === "running" ? e.pages || 0 : 0 };
   }
   function status(id) {
     var e = entries[id];
@@ -100,6 +102,18 @@
     if (serverMode()) return { html: nurl(id) + "/html", pdf: nurl(id) + "/pdf" };
     var base = API + "/api/jobs/" + e.jobId;
     return { html: base + "/notes.html", pdf: base + "/notes.pdf" };
+  }
+  /* live preview while the notes are being written: the pages finished so far (null when there are none yet) */
+  function draftUrl(id) {
+    var e = entries[id];
+    if (!e || e.state !== "running" || !e.pages || !e.jobId) return null;
+    if (serverMode()) return nurl(id) + "/draft";
+    return JOB_RE.test(e.jobId) ? API + "/api/jobs/" + e.jobId + "/draft.html" : null;
+  }
+  /* pages count from a worker / server status: only ever grows */
+  function takePages(e, n) {
+    n = Math.round(Number(n));
+    if (isFinite(n) && n > (e.pages || 0)) e.pages = Math.min(100, n);
   }
   function subscribe(fn) {
     listeners.push(fn);
@@ -188,6 +202,7 @@
     if (isFinite(pct) && pct >= (e.pct || 0)) e.pct = Math.min(100, pct);
     e.stage = String(d.stage || "").slice(0, 20);
     e.message = String(d.message || "").slice(0, 160);
+    takePages(e, d.pages);
     changed(id);
     return true;
   }
@@ -223,6 +238,7 @@
         var e = make(d.state === "ready" ? "ready" : "running", JOB_RE.test(String(d.jobId || "")) ? d.jobId : "server");
         e.pct = d.state === "ready" ? 100 : Math.max(0, Math.min(100, Number(d.pct) || 0));
         e.message = d.state === "ready" ? "Notes ready" : String(d.message || "").slice(0, 160);
+        if (d.state !== "ready") takePages(e, d.pages);
         if (d.state === "ready") e.needsCheck = true;
         entries[id] = e; removeWaiting(id);
         changed(id);
@@ -293,6 +309,7 @@
       if (isFinite(pct) && pct >= (e.pct || 0)) e.pct = Math.min(100, pct);   // never move backwards
       e.stage = String(d.stage || "").slice(0, 20);
       e.message = String(d.message || "").slice(0, 160);
+      takePages(e, d.pages);
       changed(id);
     }).catch(function () {
       e.polling = false;
@@ -347,7 +364,7 @@
   }
 
   load();
-  AQ.notesJobs = { status: status, start: start, subscribe: subscribe, urls: urls, retry: retry };
+  AQ.notesJobs = { status: status, start: start, subscribe: subscribe, urls: urls, draftUrl: draftUrl, retry: retry };
   AQ.notes = { mount: mount };
 
   // resume anything that was in flight when the page was closed
